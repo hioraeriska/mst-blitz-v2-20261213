@@ -17,11 +17,53 @@ Kruskal, Prim-with-heap and Boruvka shapes):
   by weight via sorted(range(m), key=ws.__getitem__). That avoids both
   a Python-level packing loop and tuple comparisons during the sort.
 - Union-find is inlined in the Kruskal loop (path halving, union by
-  size) and stops as soon as n-1 edges are taken. Self-loops need no
-  special case: both finds return the same root.
+  size) and stops as soon as n-1 edges are taken. Self-loops are
+  skipped before either find.
+- Very edge-heavy graphs (m >= 64*(n-1)): the MST almost always lies
+  inside the 8*(n-1) cheapest edges, so heapq.nsmallest extracts just
+  those instead of sorting every edge. If they fail to connect the
+  graph (adversarial clustering), it falls back to the full sort on
+  the already-parsed columns, so the answer stays exact either way.
 """
 
+import heapq
 import os
+
+
+def _kruskal_columns(order, us, vs, ws, n, need):
+    parent = list(range(n))
+    size = [1] * n
+    total = 0
+    taken = 0
+    for i in order:
+        ru = us[i]
+        rv = vs[i]
+        if ru == rv:
+            continue
+        pr = parent[ru]
+        if pr != ru:
+            while parent[pr] != pr:
+                parent[ru] = parent[pr]
+                ru = pr
+                pr = parent[ru]
+            ru = pr
+        pr = parent[rv]
+        if pr != rv:
+            while parent[pr] != pr:
+                parent[rv] = parent[pr]
+                rv = pr
+                pr = parent[rv]
+            rv = pr
+        if ru != rv:
+            if size[ru] < size[rv]:
+                ru, rv = rv, ru
+            parent[rv] = ru
+            size[ru] += size[rv]
+            total += ws[i]
+            taken += 1
+            if taken == need:
+                break
+    return total, taken
 
 
 def solve(data):
@@ -80,30 +122,15 @@ def solve(data):
     us = ints[2::3]
     vs = ints[3::3]
     ws = ints[4::3]
+    if m >= need * 64:
+        cheapest = heapq.nsmallest(need * 8, range(len(ws)),
+                                    key=ws.__getitem__)
+        total, taken = _kruskal_columns(cheapest, us, vs, ws, n, need)
+        if taken == need:
+            return total
     order = sorted(range(len(ws)), key=ws.__getitem__)
-    parent = list(range(n))
-    size = [1] * n
-    total = 0
-    taken = 0
-    for i in order:
-        ru = us[i]
-        rv = vs[i]
-        while parent[ru] != ru:
-            parent[ru] = parent[parent[ru]]
-            ru = parent[ru]
-        while parent[rv] != rv:
-            parent[rv] = parent[parent[rv]]
-            rv = parent[rv]
-        if ru != rv:
-            if size[ru] < size[rv]:
-                ru, rv = rv, ru
-            parent[rv] = ru
-            size[ru] += size[rv]
-            total += ws[i]
-            taken += 1
-            if taken == need:
-                return total
-    return -1
+    total, taken = _kruskal_columns(order, us, vs, ws, n, need)
+    return total if taken == need else -1
 
 
 def main():
